@@ -1,10 +1,8 @@
-import { useState, type FormEvent } from "react"
+import { useState } from "react"
 import { ArrowRight, Mic } from "lucide-react"
 import { QUESTIONS } from "@/lib/kardex"
-import { href, useApp } from "@/lib/app"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Field } from "@/components/kardex"
+import { Onboarding } from "@/screens/onboarding"
 import { HeroScene, StepArt } from "@/components/art"
 import { cn } from "@/lib/utils"
 
@@ -14,32 +12,22 @@ const STEPS = [
   { art: "next", e: "Check her temperature at 14:00. Call the doctor if it is above 38." },
 ] as const
 
-/** First open: the idea in four short screens, then the nurse's name so every note is signed. */
+/** First open: the idea in four short screens, then setting up or joining a ward. */
 export function Welcome() {
-  const { settings, setSettings, go } = useApp()
-  const [step, setStep] = useState(0) // 0 hero, 1-3 the questions, 4 name
-  const [error, setError] = useState("")
+    const [step, setStep] = useState(0) // 0 hero, 1-3 the questions, 4 name
   const last = step === 4
-
-  function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const name = String(new FormData(e.currentTarget).get("nurse") ?? "").trim()
-    if (!name) { setError("Type your name. Every note is signed with it."); (e.currentTarget.elements.namedItem("nurse") as HTMLElement).focus(); return }
-    setSettings({ ...settings, nurse: name })
-    go(href())
-  }
 
   return (
     <div className="grid gap-5 pt-1">
-      <div className="flex items-center justify-between" aria-label={`Step ${step + 1} of 5`} role="group">
+      {!last && <div className="flex items-center justify-between" aria-label={`Step ${step + 1} of 5`} role="group">
         <ol className="flex gap-1.5">
           {[0, 1, 2, 3, 4].map((i) => (
             <li key={i}><button type="button" aria-label={`Go to step ${i + 1}`} aria-current={i === step ? "step" : undefined} onClick={() => setStep(i)}
               className={cn("block h-2 rounded-full transition-all", i === step ? "w-8 bg-primary" : "w-2 bg-primary/25")} /></li>
           ))}
         </ol>
-        {!last && <button type="button" className="min-h-10 px-2 text-sm font-semibold text-muted-foreground" onClick={() => setStep(4)}>Skip</button>}
-      </div>
+        <button type="button" className="min-h-10 px-2 text-sm font-semibold text-muted-foreground" onClick={() => setStep(4)}>Skip</button>
+      </div>}
 
       <div key={step} className="slide-in grid gap-5">
         {step === 0 && (
@@ -67,19 +55,7 @@ export function Welcome() {
             </section>
           )
         })()}
-        {last && (
-          <form onSubmit={submit} noValidate className="grid gap-4" aria-label="Start using KARDEX">
-            <div className="sky grid gap-1 rounded-3xl p-5 shadow-xl">
-              <h1 className="text-3xl leading-tight font-extrabold tracking-tight">Who is on shift?</h1>
-              <p className="opacity-80">Your name signs every note you write.</p>
-            </div>
-            <Field label="Your name" required error={error} help="As it should appear on your notes, like Nurse Achieng Otieno.">
-              {(a) => <Input {...a} name="nurse" defaultValue={settings.nurse} autoComplete="name" autoCapitalize="words" className="h-12" onInput={() => setError("")} enterKeyHint="go" />}
-            </Field>
-            <Button type="submit" className="h-12 text-base">Open the ward</Button>
-            <p className="text-sm text-muted-foreground">You'll start with three made-up patients to practise on. Connect your ward's Google Sheet in Settings when you're ready.</p>
-          </form>
-        )}
+        {last && <Onboarding />}
       </div>
 
       {!last && (

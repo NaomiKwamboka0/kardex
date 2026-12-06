@@ -1,7 +1,9 @@
 import { useRef, useState, type FormEvent } from "react"
 import { ArrowLeft } from "lucide-react"
 import { toast } from "sonner"
-import { KardexError, NO_ALLERGIES, SAFETY_FLAGS, SEXES, STATUSES, localNow, patientRow } from "@/lib/kardex"
+import { KardexError, NO_ALLERGIES, SEXES, STATUSES, localNow, patientRow } from "@/lib/kardex"
+import { LEGACY_SETUP } from "@/lib/setup"
+import { FieldInput } from "@/components/fields"
 import { add } from "@/lib/store"
 import { href, useApp } from "@/lib/app"
 import { cn } from "@/lib/utils"
@@ -20,15 +22,16 @@ export function PatientForm({ id }: { id?: string }) {
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
   const [allergies, setAllergies] = useState(p?.Allergies ?? "")
-  const flags = new Set(String(p?.["Safety flags"] || "").split(", "))
-  const wards = [...new Set(data.patients.map((x) => x.Ward))].sort()
+  const setup = settings.setup ?? LEGACY_SETUP
+  const [extra, setExtra] = useState<Record<string, string>>(() => Object.fromEntries(setup.patient.map((f) => [f.label, p?.[f.label] ?? ""])))
+  const wards = [...new Set([setup.ward, ...data.patients.map((x) => x.Ward)].filter(Boolean))].sort()
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const f = e.currentTarget
     const fd = new FormData(f)
     const b: Record<string, unknown> = Object.fromEntries(fd)
-    b.flags = fd.getAll("flags")
+    b.extra = extra
     // check the required fields here first, so each gets its own message and the first one gets focus
     const errs = Object.fromEntries(REQUIRED.filter(([k]) => !String(b[k] ?? "").trim()).map(([k, m]) => [k, m]))
     setErrors(errs)
@@ -37,7 +40,7 @@ export function PatientForm({ id }: { id?: string }) {
     if (id) b.patient_id = id
     setSaving(true)
     try {
-      const row = patientRow(b, settings.nurse, localNow(), data.patients)
+      const row = patientRow(b, settings.nurse, localNow(), data.patients, setup.patient)
       const { queued } = await add("patients", row)
       await reload()
       toast.success(id ? "Card updated" : `Added. Patient ID ${row["Patient ID"]}`, { description: queued ? "Saved on this phone. It will go to the sheet when you're back online." : undefined })
@@ -71,16 +74,13 @@ export function PatientForm({ id }: { id?: string }) {
             )}
           </Field>
           <Field label="Ward" required error={errors.ward}>
-            {(a) => <Input {...a} name="ward" defaultValue={p?.Ward ?? (wards.length === 1 ? wards[0] : "")} list="wards" className="h-12" />}
+            {(a) => <Input {...a} name="ward" defaultValue={p?.Ward ?? (setup.ward || (wards.length === 1 ? wards[0] : ""))} list="wards" className="h-12" />}
           </Field>
           <Field label="Bed">
             {(a) => <Input {...a} name="bed" defaultValue={p?.Bed} inputMode="numeric" className="h-12" />}
           </Field>
         </div>
         <datalist id="wards">{wards.map((w) => <option key={w} value={w} />)}</datalist>
-        <Field label="IP number" help="From the admission book, if she has one.">
-          {(a) => <Input {...a} name="ip" defaultValue={p?.["IP No."]} autoCorrect="off" autoCapitalize="characters" spellCheck={false} className="h-12" />}
-        </Field>
         <Field label="Diagnosis" required error={errors.diagnosis}>
           {(a) => <Input {...a} name="diagnosis" defaultValue={p?.Diagnosis} className="h-12" />}
         </Field>
@@ -92,16 +92,9 @@ export function PatientForm({ id }: { id?: string }) {
             </div>
           )}
         </Field>
-        <fieldset className="grid gap-2">
-          <legend className="mb-1 text-sm font-semibold">Safety</legend>
-          <div className="flex flex-wrap gap-2">
-            {SAFETY_FLAGS.map((f) => (
-              <label key={f} className="flex min-h-11 items-center gap-2 rounded-full border bg-card px-3 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary/10 has-[:checked]:font-semibold">
-                <input type="checkbox" name="flags" value={f} defaultChecked={flags.has(f)} className="size-4 accent-[var(--primary)]" />{f}
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        {setup.patient.map((f) => (
+          <FieldInput key={f.label} f={f} value={extra[f.label] ?? ""} onChange={(v) => setExtra((x) => ({ ...x, [f.label]: v }))} />
+        ))}
         {id && (
           <Field label="Status" help="Discharged, transferred or died patients leave the ward board. Their notes stay.">
             {(a) => (

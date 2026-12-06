@@ -4,10 +4,12 @@
 // In sheet mode every new row goes into an outbox first, so a note written with no network is never lost.
 // The outbox is sent, oldest first, as soon as the phone is back online.
 import { examples, localNow, type Row } from "./kardex.ts"
+import { readSetup, sheetColumns, type WardSetup } from "./setup.ts"
 
 export type Tab = "patients" | "notes"
-export type Settings = { mode: "demo" | "sheet"; nurse: string; url: string; secret: string; lang: "en-KE" | "sw-KE" }
-export type Data = { patients: Row[]; notes: Row[]; offline: boolean; pending: number }
+export type Settings = { mode: "demo" | "sheet"; nurse: string; url: string; secret: string; lang: "en-KE" | "sw-KE"; setup?: WardSetup }
+// `setup` is the sheet's copy of the ward setup when the sheet has one (undefined when it wasn't checked)
+export type Data = { patients: Row[]; notes: Row[]; offline: boolean; pending: number; setup?: WardSetup | null }
 type Outbox = { tab: Tab; row: Row }[]
 
 const KEY = "kardex.v2"
@@ -40,9 +42,10 @@ export const resetDemo = () => set("demo", null)
 const outbox = () => get<Outbox>("outbox", [])
 export const pendingCount = () => outbox().length
 
-async function call(s: Settings, init?: RequestInit, tab?: Tab): Promise<{ ok: boolean; rows?: Row[]; error?: string }> {
+async function call(s: Settings, init?: RequestInit, tab?: Tab | "setup"): Promise<{ ok: boolean; rows?: Row[]; setup?: unknown; error?: string }> {
   const u = new URL(s.url)
-  if (tab) { u.searchParams.set("tab", TAB_NAME[tab]); u.searchParams.set("secret", s.secret) }
+  if (tab === "setup") { u.searchParams.set("what", "setup"); u.searchParams.set("secret", s.secret) }
+  else if (tab) { u.searchParams.set("tab", TAB_NAME[tab]); u.searchParams.set("secret", s.secret) }
   const r = await fetch(u, { ...init, signal: AbortSignal.timeout(15000) })
   return r.json()
 }
@@ -51,6 +54,24 @@ async function call(s: Settings, init?: RequestInit, tab?: Tab): Promise<{ ok: b
 export async function testSheet(url: string, secret: string) {
   const r = await call({ ...DEFAULTS, url, secret }, undefined, "patients")
   if (!r.ok) throw new Error(r.error || "The sheet did not answer.")
+}
+
+/** The ward setup kept in the sheet, so a nurse joining the ward gets its columns. null if it has none yet. */
+export async function fetchSetup(url: string, secret: string): Promise<WardSetup | null> {
+  const r = await call({ ...DEFAULTS, url, secret }, undefined, "setup")
+  if (!r.ok) {
+    // a sheet still on the old script doesn't know about setups: that is "no setup", not an error
+    if (/unknown tab/i.test(r.error ?? "")) return null
+    throw new Error(r.error || "The sheet did not answer.")
+  }
+  return readSetup(r.setup)
+}
+
+/** Keep the ward setup in the sheet and add any new columns to its tabs. Old columns and their data stay. */
+export async function pushSetup(url: string, secret: string, setup: WardSetup) {
+  const r = await call({ ...DEFAULTS, url, secret }, { method: "POST", headers: { "Content-Type": "text/plain" },
+    body: JSON.stringify({ secret, action: "setup", setup, cols: sheetColumns(setup) }) })
+  if (!r.ok) throw new Error(/unknown tab/i.test(r.error ?? "") ? "The sheet has the old script. Paste the new Code.gs and deploy a new version." : r.error || "The sheet did not save the setup.")
 }
 
 /** Send what is waiting in the outbox. Stops at the first failure and keeps the rest for later. */
@@ -80,6 +101,7 @@ export async function load(): Promise<Data> {
   let offline = false
   try { await flush() } catch { offline = true }
   let fresh: { patients: Row[]; notes: Row[] } | null = null
+  let setup: WardSetup | null | undefined
   if (!offline) {
     try {
       const [p, n] = await Promise.all([call(s, undefined, "patients"), call(s, undefined, "notes")])
@@ -87,13 +109,14 @@ export async function load(): Promise<Data> {
       fresh = { patients: p.rows ?? [], notes: n.rows ?? [] }
       set("cache", fresh)
     } catch { offline = true }
+    if (!offline) setup = await fetchSetup(s.url, s.secret).catch(() => undefined)
   }
   const base = fresh ?? get("cache", { patients: [] as Row[], notes: [] as Row[] })
   const box = outbox()
   return {
     patients: [...base.patients, ...box.filter((x) => x.tab === "patients").map((x) => x.row)],
     notes: [...base.notes, ...box.filter((x) => x.tab === "notes").map((x) => x.row)],
-    offline, pending: box.length,
+    offline, pending: box.length, setup,
   }
 }
 

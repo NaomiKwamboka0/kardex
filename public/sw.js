@@ -1,7 +1,7 @@
 // KARDEX offline copy. The app's own files are kept on the phone so it opens with no network.
 // Pages: network first, falling back to the kept copy. Built files (hashed names): kept copy first.
 // Requests to the Google Sheet are never cached: notes go through the app's outbox instead.
-const CACHE = "kardex-v2"
+const CACHE = "kardex-v3"
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./icon-192.png"])))

@@ -12,11 +12,13 @@ async def fake_sheet(route):
     r = route.request
     if r.method == "POST":
         b = json.loads(r.post_data)
+        if b.get("action") == "setup": return await route.fulfill(json={"ok": True})
         SHEET[b["tab"]].append(b["row"])
         return await route.fulfill(json={"ok": True})
     q = parse_qs(urlparse(r.url).query)
     if q.get("secret") != ["s3cret"]:
         return await route.fulfill(json={"ok": False, "error": "Wrong secret. Check Settings."})
+    if q.get("what") == ["setup"]: return await route.fulfill(json={"ok": True, "setup": None})
     await route.fulfill(json={"ok": True, "rows": SHEET[q["tab"][0]]})
 
 async def main():
@@ -36,6 +38,7 @@ async def main():
         await shot("01-welcome")
         await pg.click("text=See how it works"); await shot("01b-question")
         for _ in range(3): await pg.click("button:has-text('Next'), button:has-text('Start')")
+        await pg.click("text=Practise first")
         await pg.click("text=Open the ward")
         assert await pg.is_visible("text=Type your name"), "welcome should ask for a name"
         await pg.fill("input[name=nurse]", "Nurse Achieng Otieno"); await pg.click("text=Open the ward")
@@ -57,7 +60,13 @@ async def main():
         await pg.keyboard.type("Gave nifedipine as charted. BP 140/90 an hour later.")
         await pg.click("text=Next question")
         await pg.keyboard.type("BP every 4 hours. Call the doctor if 160/110 or she has a fit.")
-        await pg.click("text=Check the note")
+        await pg.click("button:text-is('Next')")
+        # the ward's own note columns: a number column refuses words
+        await pg.wait_for_selector("text=Anything else this shift?")
+        await pg.fill("input >> nth=0", "hot"); await pg.click("text=Check the note")
+        assert await pg.is_visible("text=Temperature (°C) must be a number."), "number columns should refuse words"
+        await pg.fill("input >> nth=0", "37.4"); await pg.click("text=Check the note")
+        assert await pg.is_visible("text=Temperature (°C): 37.4"), "the check screen should show the ward's columns"
         await shot("05-check")
         await pg.click("text=Save note"); await pg.wait_for_selector("text=Note saved and signed")
         assert await pg.is_visible("text=Signed by Nurse Achieng Otieno"), "note should be signed"
@@ -65,7 +74,7 @@ async def main():
 
         # 4 correction
         await pg.click("text=Correct this note >> nth=0"); await pg.wait_for_selector("text=You're correcting note")
-        for _ in range(3): await pg.click("text=/Next question|Check the note/")
+        while not await pg.is_visible("text=Save note"): await pg.click("button:text-matches('^(Next question|Next|Check the note)$')")
         await pg.click("text=Save note"); await pg.wait_for_selector("text=Corrected")
 
         # 5 add a patient: errors first, then success
@@ -103,7 +112,8 @@ async def main():
         await pg.click("text=Write shift note"); await pg.wait_for_function("document.activeElement.tagName === 'TEXTAREA'")
         for t in ["Fever 38.9, shivering.", "Gave artesunate as charted. Temp 37.8 after.", "Temp 4-hourly."]:
             await pg.wait_for_function("document.activeElement.tagName === 'TEXTAREA'")
-            await pg.keyboard.type(t); await pg.click("text=/Next question|Check the note/")
+            await pg.keyboard.type(t); await pg.click("button:text-matches('^(Next question|Next|Check the note)$')")
+        while not await pg.is_visible("text=Save note"): await pg.click("button:text-matches('^(Next|Check the note)$')")
         await pg.click("text=Save note"); await pg.wait_for_selector("text=It goes to the sheet when you're back online")
         assert await pg.is_visible("text=1 waiting to send"), "outbox count should show"
         await shot("10-offline")

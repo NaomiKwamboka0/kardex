@@ -1,13 +1,13 @@
 import { useCallback, useMemo, useRef, useState } from "react"
 
-type Recognition = {
+export type Recognition = {
   lang: string; continuous: boolean; interimResults: boolean
   onresult: (e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void
   onend: () => void; onerror: (e: { error: string }) => void
   start: () => void; stop: () => void
 }
 const Speech = (globalThis as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition })
-const Ctor = typeof window === "undefined" ? undefined : Speech.SpeechRecognition ?? Speech.webkitSpeechRecognition
+export const RecognitionCtor = typeof window === "undefined" ? undefined : Speech.SpeechRecognition ?? Speech.webkitSpeechRecognition
 
 const MESSAGES: Record<string, string> = {
   "not-allowed": "Allow the microphone to speak your notes. Tap the lock next to the web address, then Microphone.",
@@ -33,9 +33,9 @@ export function useSpeech() {
   const stop = useCallback(() => { rec.current?.stop() }, [])
 
   const listen = useCallback((key: string, lang: string, onText: (t: string) => void) => {
-    if (!Ctor) return
+    if (!RecognitionCtor) return
     if (rec.current) { rec.current.stop(); return }
-    const r = new Ctor()
+    const r = new RecognitionCtor()
     r.lang = lang
     r.continuous = true
     r.interimResults = true
@@ -57,5 +57,5 @@ export function useSpeech() {
     try { r.start() } catch { rec.current = null; setActive(""); setError("The microphone is busy. Wait a second and tap again.") }
   }, [])
 
-  return useMemo(() => ({ supported: Boolean(Ctor), active, interim, error, listen, stop }), [active, interim, error, listen, stop])
+  return useMemo(() => ({ supported: Boolean(RecognitionCtor), active, interim, error, listen, stop }), [active, interim, error, listen, stop])
 }

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react"
 import { ArrowLeft, Check, Mic, Square, Table2, X } from "lucide-react"
 import { toast } from "sonner"
-import { KardexError, QUESTIONS, SHIFTS, localNow, noteRow, notesFor, shiftAt, type Row } from "@/lib/kardex"
+import { KardexError, QUESTIONS, SHIFTS, cleanValue, localNow, noteRow, notesFor, shiftAt, type Row } from "@/lib/kardex"
+import { LEGACY_SETUP } from "@/lib/setup"
+import { FieldInput } from "@/components/fields"
 import { add } from "@/lib/store"
 import { href, useApp } from "@/lib/app"
 import { useSpeech } from "@/hooks/use-speech"
@@ -12,7 +14,8 @@ import { Allergies, BedNumber } from "@/components/kardex"
 
 /**
  * The shift note, one question per screen, then a check before saving.
- * The three questions are a real sequence, so they are numbered.
+ * The three questions are a real sequence, so they are numbered. The ward's own note columns
+ * (vital signs and the like) come next on one screen, all optional.
  */
 export function NoteFlow({ id, corrects }: { id: string; corrects?: string }) {
   const { data, settings, setSettings, now, go, reload } = useApp()
@@ -26,6 +29,11 @@ export function NoteFlow({ id, corrects }: { id: string; corrects?: string }) {
   const [earlier, setEarlier] = useState(false)
   const [missing, setMissing] = useState(false)
   const [saving, setSaving] = useState(false)
+  const fields = (settings.setup ?? LEGACY_SETUP).note
+  const [extra, setExtra] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((f) => [f.label, old?.[f.label] ?? ""])))
+  const [extraErr, setExtraErr] = useState<Record<string, string>>({})
+  const MORE = fields.length ? 3 : -1 // the screen for the ward's own columns, if it has any
+  const CHECK = fields.length ? 4 : 3
   const speech = useSpeech()
   const box = useRef<HTMLTextAreaElement>(null)
   const status = useRef<HTMLParagraphElement>(null)
@@ -44,11 +52,18 @@ export function NoteFlow({ id, corrects }: { id: string; corrects?: string }) {
 
   if (!p) return <a className="text-primary underline" href={href()}>Back to the ward</a>
 
-  const q = QUESTIONS[step]
+  const q = QUESTIONS[Math.min(step, 2)]
   const done = (k: string) => answers[k].trim().length > 0
   const back = () => { speech.stop(); if (step === 0) go(href("p", id)); else setStep(step - 1) }
   const next = () => {
     speech.stop()
+    if (step === MORE) {
+      const errs: Record<string, string> = {}
+      for (const f of fields) { try { cleanValue(extra[f.label], f) } catch (x) { errs[f.label] = (x as Error).message } }
+      setExtraErr(errs)
+      if (!Object.keys(errs).length) setStep(CHECK)
+      return
+    }
     if (!done(q.k)) { setMissing(true); box.current?.focus(); return }
     setMissing(false)
     setStep(step + 1)
@@ -58,7 +73,7 @@ export function NoteFlow({ id, corrects }: { id: string; corrects?: string }) {
   async function save() {
     setSaving(true)
     try {
-      const row = noteRow({ ...answers, ...(earlier || old ? when : {}), patient_id: id, corrects }, settings.nurse, localNow(), data.patients, data.notes)
+      const row = noteRow({ ...answers, extra, ...(earlier || old ? when : {}), patient_id: id, corrects }, settings.nurse, localNow(), data.patients, data.notes, fields)
       const { queued } = await add("notes", row)
       await reload()
       toast.success(row["Late entry"] ? "Saved, marked as written late" : "Note saved and signed",
@@ -77,10 +92,10 @@ export function NoteFlow({ id, corrects }: { id: string; corrects?: string }) {
           <ArrowLeft className="size-4" aria-hidden /> {step === 0 ? "Cancel" : "Back"}
         </button>
         <ol className="flex gap-1.5" aria-label="Progress">
-          {[0, 1, 2, 3].map((i) => (
+          {Array.from({ length: CHECK + 1 }, (_, i) => i).map((i) => (
             <li key={i} aria-current={i === step ? "step" : undefined}
               className={cn("h-2 rounded-full transition-all", i === step ? "w-8 bg-primary" : i < step ? "w-2 bg-primary/60" : "w-2 bg-muted-foreground/25")}>
-              <span className="sr-only">{i < 3 ? `Question ${i + 1}` : "Check and save"}</span>
+              <span className="sr-only">{i < 3 ? `Question ${i + 1}` : i === MORE ? "Ward's own columns" : "Check and save"}</span>
             </li>
           ))}
         </ol>
@@ -136,7 +151,20 @@ export function NoteFlow({ id, corrects }: { id: string; corrects?: string }) {
             patient={p} nurse={settings.nurse} shift={`${when.shift}, ${when.shift_date}`} toSheet={settings.mode === "sheet"}
             pending={data.pending} recent={notesFor(id, data.notes).slice(0, 2)} />
 
-          <Button type="button" onClick={next} className="h-12 text-base">{step < 2 ? "Next question" : "Check the note"}</Button>
+          <Button type="button" onClick={next} className="h-12 text-base">{step < 2 ? "Next question" : MORE > 0 ? "Next" : "Check the note"}</Button>
+        </section>
+      ) : step === MORE ? (
+        <section aria-labelledby="more-h" className="grid gap-4">
+          <div>
+            <p className="text-sm font-semibold text-muted-foreground">Your ward also records</p>
+            <h1 id="more-h" className="text-[1.75rem] leading-tight font-extrabold tracking-tight">Anything else this shift?</h1>
+            <p className="text-sm text-muted-foreground">Fill in what you checked. Leave the rest empty.</p>
+          </div>
+          {fields.map((f) => (
+            <FieldInput key={f.label} f={f} value={extra[f.label] ?? ""} error={extraErr[f.label]}
+              onChange={(v) => { setExtra((x) => ({ ...x, [f.label]: v })); setExtraErr(({ [f.label]: _, ...r }) => r) }} />
+          ))}
+          <Button type="button" onClick={next} className="h-12 text-base">Check the note</Button>
         </section>
       ) : (
         <section aria-labelledby="check-h" className="grid gap-4">
@@ -151,6 +179,15 @@ export function NoteFlow({ id, corrects }: { id: string; corrects?: string }) {
                 <dd>{answers[qq.k]}</dd>
               </div>
             ))}
+            {fields.some((f) => extra[f.label]) && (
+              <div className="grid gap-0.5">
+                <dt className="flex items-center justify-between text-xs font-semibold text-primary">
+                  Your ward's columns
+                  <button type="button" className="min-h-9 px-2 text-xs underline" onClick={() => setStep(MORE)}>Change</button>
+                </dt>
+                <dd>{fields.filter((f) => extra[f.label]).map((f) => `${f.label}: ${extra[f.label]}`).join("; ")}</dd>
+              </div>
+            )}
           </dl>
 
           {!old && (

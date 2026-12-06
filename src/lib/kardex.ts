@@ -4,10 +4,6 @@
 // Both tabs only ever get new rows. A changed patient is a new Patients row (the newest row for a
 // Patient ID wins). A wrong note is never overwritten: a correction is a new note linked to it.
 
-export const PATIENT_COLS = ["Updated", "Patient ID", "Patient name", "Age", "Sex", "Ward", "Bed", "IP No.",
-  "Diagnosis", "Allergies", "Safety flags", "Status", "Updated by"]
-export const NOTE_COLS = ["Note ID", "Time", "Shift date", "Shift", "Patient ID", "Patient name", "Ward", "Bed",
-  "Found", "Did and response", "Next nurse", "Corrects note", "Late entry", "Written by"]
 
 export const QUESTIONS = [
   { k: "found", col: "Found", q: "What did you find?", hint: "How she is, what she says, what you measured." },
@@ -18,12 +14,61 @@ export const QUESTIONS = [
 export const SEXES = ["Female", "Male"]
 export const STATUSES = ["Admitted", "Discharged", "Transferred", "Died"]
 export const SHIFTS = ["Morning", "Afternoon", "Night"]
-export const SAFETY_FLAGS = ["Fall risk", "Nil by mouth", "Isolation", "Seizure precautions", "Oxygen", "IV line"]
+export const SAFETY_FLAGS = SAFETY_FLAGS_LIST()
 export const NO_ALLERGIES = "No known allergies"
 
 export type Row = Record<string, string>
 
 export class KardexError extends Error {}
+
+/**
+ * A column the ward chose to keep, on the patient card or in every shift note.
+ * The label is the column's name in the sheet. `unit` is how it is said aloud ("°C" → "degrees").
+ */
+export type FieldType = "text" | "number" | "choice" | "multi" | "yesno"
+export type Field = { label: string; type: FieldType; options?: string[]; unit?: string; hint?: string }
+
+/** The columns KARDEX fills in itself or always asks for. A ward's own column can't reuse these names. */
+export const PATIENT_CORE = ["Updated", "Patient ID", "Patient name", "Age", "Sex", "Ward", "Bed", "Diagnosis", "Allergies", "Status", "Updated by"]
+export const NOTE_CORE = ["Note ID", "Time", "Shift date", "Shift", "Patient ID", "Patient name", "Ward", "Bed",
+  "Found", "Did and response", "Next nurse", "Corrects note", "Late entry", "Written by"]
+
+/** Before wards chose their own columns, every card had an IP number and safety flags. Phones set up then keep them. */
+export const LEGACY_PATIENT_FIELDS: Field[] = [
+  { label: "IP No.", type: "text", hint: "From the admission book." },
+  { label: "Safety flags", type: "multi", options: SAFETY_FLAGS_LIST() },
+]
+function SAFETY_FLAGS_LIST() { return ["Fall risk", "Nil by mouth", "Isolation", "Seizure precautions", "Oxygen", "IV line"] }
+// old form names for the two legacy columns
+const LEGACY_KEYS: Record<string, string> = { "IP No.": "ip", "Safety flags": "flags" }
+
+/** One value for one column, cleaned by its type. Throws if a number column gets words. */
+export function cleanValue(v: unknown, f: Field): string {
+  const list = Array.isArray(v) ? (v as unknown[]).map(String) : String(v ?? "").split(",")
+  if (f.type === "multi") return list.map((x) => pick(x, f.options ?? [])).filter(Boolean).join(", ")
+  const s = txt(Array.isArray(v) ? list.join(", ") : v, 300)
+  if (!s) return ""
+  if (f.type === "choice") return pick(s, f.options ?? []) || s
+  if (f.type === "yesno") return /^(y|yes|true|ndiyo)$/i.test(s) ? "Yes" : /^(n|no|false|hapana)$/i.test(s) ? "No" : ""
+  if (f.type === "number") {
+    const n = s.replace(/,/g, "").trim()
+    if (!/^-?\d+(\.\d+)?$/.test(n)) throw new KardexError(`${f.label} must be a number.`)
+    return n
+  }
+  return s
+}
+
+/** The ward's own columns from a form body: `b.extra[label]`, or the old form names for the two legacy columns. */
+function extras(b: Record<string, unknown>, fields: Field[], before?: Row): Row {
+  const extra = (b.extra ?? {}) as Record<string, unknown>
+  const out: Row = {}
+  for (const f of fields) {
+    const legacy = LEGACY_KEYS[f.label]
+    const v = f.label in extra ? extra[f.label] : legacy && legacy in b ? b[legacy] : before?.[f.label]
+    out[f.label] = cleanValue(v, f)
+  }
+  return out
+}
 
 /** Clean text: one line, no angle brackets, at most n characters. Also stops a cell being read as a formula. */
 export const txt = (x: unknown, n = 300): string => {
@@ -61,11 +106,10 @@ export function shiftAt(now: string): { date: string; shift: string } {
 }
 
 /** One Patients row from the form. A new patient gets a Patient ID; an update keeps hers. */
-export function patientRow(b: Record<string, unknown>, who: string, now: string, known: Row[] = []): Row {
+export function patientRow(b: Record<string, unknown>, who: string, now: string, known: Row[] = [], fields: Field[] = LEGACY_PATIENT_FIELDS): Row {
   const id = txt(b.patient_id, 40).toUpperCase()
   const before = id ? known.find((p) => String(p["Patient ID"]).toUpperCase() === id) : undefined
   const get = (k: string, col: string): unknown => (k in b ? b[k] : before?.[col])
-  const flags = get("flags", "Safety flags")
   const row: Row = {
     Updated: now,
     "Patient ID": id || newPatientId(),
@@ -74,13 +118,11 @@ export function patientRow(b: Record<string, unknown>, who: string, now: string,
     Sex: pick(get("sex", "Sex"), SEXES),
     Ward: txt(get("ward", "Ward"), 40),
     Bed: txt(get("bed", "Bed"), 10),
-    "IP No.": txt(get("ip", "IP No."), 30),
     Diagnosis: txt(get("diagnosis", "Diagnosis"), 200),
     Allergies: txt(get("allergies", "Allergies"), 200),
-    "Safety flags": (Array.isArray(flags) ? (flags as unknown[]) : String(flags || "").split(","))
-      .map((f) => pick(f, SAFETY_FLAGS)).filter(Boolean).join(", "),
     Status: pick(get("status", "Status"), STATUSES) || "Admitted",
     "Updated by": txt(who, 80) || "Nurse",
+    ...extras(b, fields, before),
   }
   const missing = [["Patient name", "full name"], ["Age", "age"], ["Sex", "sex"], ["Ward", "ward"],
     ["Diagnosis", "diagnosis"], ["Allergies", `allergies (or "${NO_ALLERGIES}")`]]
@@ -101,7 +143,7 @@ export function latestPatients(rows: Row[]): Row[] {
 }
 
 /** One Shift notes row. Name, ward and bed come from the patient's card; time, writer and late-entry flag are added here. */
-export function noteRow(b: Record<string, unknown>, nurse: string, now: string, patients: Row[], notes: Row[] = []): Row {
+export function noteRow(b: Record<string, unknown>, nurse: string, now: string, patients: Row[], notes: Row[] = [], fields: Field[] = []): Row {
   const id = txt(b.patient_id, 40).toUpperCase()
   const p = patients.find((x) => String(x["Patient ID"]).toUpperCase() === id)
   if (!p) throw new KardexError("Choose a patient first.")
@@ -119,6 +161,7 @@ export function noteRow(b: Record<string, unknown>, nurse: string, now: string, 
     "Patient ID": p["Patient ID"], "Patient name": p["Patient name"], Ward: p.Ward, Bed: p.Bed,
   }
   for (const q of QUESTIONS) row[q.col] = txt(b[q.k], 1000)
+  Object.assign(row, extras(b, fields))
   Object.assign(row, {
     "Corrects note": corrects,
     // written for a shift that has already ended: the real time stays on the row, and it is marked

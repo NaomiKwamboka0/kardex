@@ -1,7 +1,7 @@
 {
   "name": "kardex",
   "version": "2.0.0",
-  "description": "The nursing kardex in three questions. Part of HatuaCare.",
+  "description": "The nursing kardex in three questions, with the columns each ward chooses. Part of HatuaCare.",
   "type": "module",
   "private": true,
   "scripts": {
@@ -9,7 +9,9 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview --port 5173",
     "test": "node --test tests/*.test.ts",
-    "check:ui": "python3 scripts/check_ui.py"
+    "check:ui": "python3 scripts/check_ui.py",
+    "check:voice": "python3 scripts/check_voice.py",
+    "check:onboarding": "python3 scripts/check_onboarding.py"
   },
   "license": "Apache-2.0",
   "dependencies": {

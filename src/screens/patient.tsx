@@ -3,9 +3,12 @@ import { QUESTIONS, notesFor, shiftAt } from "@/lib/kardex"
 import { href, useApp } from "@/lib/app"
 import { cn } from "@/lib/utils"
 import { Allergies, BedNumber, Flags } from "@/components/kardex"
+import { FieldValues } from "@/components/fields"
+import { LEGACY_SETUP } from "@/lib/setup"
 
 export function PatientPage({ id }: { id: string }) {
-  const { data, now } = useApp()
+  const { data, now, settings } = useApp()
+  const setup = settings.setup ?? LEGACY_SETUP
   const p = data.patients.find((x) => x["Patient ID"] === id)
   if (!p) {
     return (
@@ -33,7 +36,7 @@ export function PatientPage({ id }: { id: string }) {
           <div className="grid min-w-0 gap-0.5">
             <h1 id="pt-name" className="text-2xl leading-tight font-extrabold tracking-tight">{p["Patient name"]}</h1>
             <p className="text-sm text-muted-foreground">
-              {p.Age}, {p.Sex}. {p.Ward}{p["IP No."] ? `, IP ${p["IP No."]}` : ""}
+              {p.Age}, {p.Sex}. {p.Ward}
             </p>
             <p className="tabular text-xs text-muted-foreground">{p["Patient ID"]}</p>
           </div>
@@ -41,6 +44,7 @@ export function PatientPage({ id }: { id: string }) {
         <p><span className="font-semibold">Diagnosis:</span> {p.Diagnosis}</p>
         <Allergies p={p} />
         <Flags p={p} />
+        <FieldValues fields={setup.patient} row={p} className="rounded-lg bg-muted/60 p-3" />
         {!admitted && <p className="rounded-lg bg-muted p-2 text-sm font-medium">{p.Status}</p>}
         <div className="mt-1 grid grid-cols-[3fr_2fr] gap-2 whitespace-nowrap">
           {admitted && (
@@ -75,6 +79,7 @@ export function PatientPage({ id }: { id: string }) {
                   </div>
                 ))}
               </dl>
+              <FieldValues fields={setup.note} row={n} />
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span>Signed by {n["Written by"]} at {n.Time}</span>
                 {!n.corrected && admitted && (

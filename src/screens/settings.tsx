@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react"
-import { Download, RefreshCw } from "lucide-react"
+import { Columns3, Download, RefreshCw } from "lucide-react"
 import { toast } from "sonner"
 import { flush, pendingCount, resetDemo, testSheet, type Settings } from "@/lib/store"
 import { href, useApp } from "@/lib/app"
@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Field } from "@/components/kardex"
 import { cn } from "@/lib/utils"
+import { LEGACY_SETUP } from "@/lib/setup"
 
 type InstallPrompt = Event & { prompt: () => Promise<void> }
 type NavInstall = Navigator & { install?: () => Promise<unknown> }
@@ -97,6 +98,15 @@ export function SettingsPage() {
         )}
         <Button type="submit" disabled={busy} className="h-12 text-base">{busy ? "Checking…" : "Save settings"}</Button>
       </form>
+
+      <section className="grid gap-2 rounded-xl bg-card p-4 ring-1 ring-border" aria-labelledby="cols-h">
+        <h2 id="cols-h" className="font-bold">Ward columns</h2>
+        <p className="text-sm text-muted-foreground">
+          {(() => { const w = settings.setup ?? LEGACY_SETUP; return `${w.ward ? `${w.ward}: ` : ""}${w.patient.length} on the patient card, ${w.note.length} in each shift note.` })()}
+        </p>
+        <a href={href("columns")} className="flex min-h-11 w-fit items-center gap-2 rounded-md border px-3 text-sm font-medium"><Columns3 className="size-4" aria-hidden /> Change columns</a>
+        <a href={href("welcome")} className="min-h-10 w-fit content-center text-sm text-primary underline">Set up or join a different ward</a>
+      </section>
 
       {settings.mode === "sheet" && (
         <section className="grid gap-2 rounded-xl bg-card p-4 ring-1 ring-border" aria-labelledby="sync-h">
