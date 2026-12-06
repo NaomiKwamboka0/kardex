@@ -34,6 +34,8 @@ async def main():
         # 1 welcome: empty name is refused, then accepted
         await pg.goto(BASE); await pg.wait_for_selector("text=Three questions")
         await shot("01-welcome")
+        await pg.click("text=See how it works"); await shot("01b-question")
+        for _ in range(3): await pg.click("button:has-text('Next'), button:has-text('Start')")
         await pg.click("text=Open the ward")
         assert await pg.is_visible("text=Type your name"), "welcome should ask for a name"
         await pg.fill("input[name=nurse]", "Nurse Achieng Otieno"); await pg.click("text=Open the ward")

@@ -5,6 +5,7 @@ import { latestPatients, localNow, shiftAt } from "@/lib/kardex"
 import { flush, load, pendingCount, saveSettings, settings as readSettings, type Data, type Settings } from "@/lib/store"
 import { AppContext, href, routeParts, useApp, type Ctx } from "@/lib/app"
 import { cn } from "@/lib/utils"
+import { CursorFx } from "@/components/cursor"
 import { Spinner } from "@/components/ui/spinner"
 import { Ward } from "@/screens/ward"
 import { PatientPage } from "@/screens/patient"
@@ -87,6 +88,7 @@ export default function App() {
       <div className="mx-auto flex min-h-dvh max-w-2xl flex-col">
         <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b bg-background/90 px-4 py-3 backdrop-blur">
           <a href={href()} className="flex items-baseline gap-2 rounded-md">
+            <img src="./icon.svg" alt="" className="size-7 self-center rounded-lg" />
             <span className="text-xl font-extrabold tracking-tight text-primary">KARDEX</span>
             <span className="text-xs text-muted-foreground">by HatuaCare</span>
           </a>
@@ -101,6 +103,7 @@ export default function App() {
         {showNav && <BottomNav page={page} />}
       </div>
       <Toaster position="top-center" richColors />
+      <CursorFx />
     </AppContext.Provider>
   )
 }
