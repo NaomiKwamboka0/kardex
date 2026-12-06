@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { QUESTIONS, patientRow, latestPatients, noteRow, notesFor, shiftAt, examples, KardexError, NO_ALLERGIES } from "../kardex.js"
+import { QUESTIONS, patientRow, latestPatients, noteRow, notesFor, shiftAt, examples, KardexError, NO_ALLERGIES } from "../src/lib/kardex.ts"
 
 const NOW = "2026-12-06 10:15"
 const { patients, notes } = examples(NOW)
@@ -64,4 +64,18 @@ test("text that looks like a spreadsheet formula is stored as text", () => {
   const row = noteRow({ patient_id: "KX-EX4MPL", found: "=HYPERLINK(\"x\")", did: "<b>y</b>", next: "z" }, "N", NOW, patients)
   assert.equal(row.Found[0], "'")
   assert.equal(row["Did and response"], "by/b")
+})
+
+test("handover puts patients without a note this shift first, and skips corrected notes", async () => {
+  const { handover, shiftSummary } = await import("../src/lib/kardex.ts")
+  const now = "2026-12-06 10:15"
+  const fresh = noteRow({ patient_id: "KX-EX7DMO", ...answers }, "N", now, patients, notes)
+  const cards = handover(patients, [...notes, fresh], now)
+  assert.equal(cards.at(-1)!.patient["Patient ID"], "KX-EX7DMO")
+  assert.equal(cards.at(-1)!.doneThisShift, true)
+  assert.ok(cards.slice(0, 2).every((c) => !c.doneThisShift))
+  const fix = noteRow({ patient_id: "KX-EX4MPL", corrects: "N-EX01", ...answers, found: "corrected" }, "N", now, patients, notes)
+  const one = handover(patients, [...notes, fix], now).find((c) => c.patient["Patient ID"] === "KX-EX4MPL")!
+  assert.equal(one.last!.Found, "corrected")
+  assert.deepEqual(shiftSummary(patients, [...notes, fresh], now), { admitted: 3, done: 1, left: 2, wards: ["Female Medical", "Maternity"] })
 })

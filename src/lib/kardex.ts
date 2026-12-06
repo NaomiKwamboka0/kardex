@@ -21,33 +21,35 @@ export const SHIFTS = ["Morning", "Afternoon", "Night"]
 export const SAFETY_FLAGS = ["Fall risk", "Nil by mouth", "Isolation", "Seizure precautions", "Oxygen", "IV line"]
 export const NO_ALLERGIES = "No known allergies"
 
+export type Row = Record<string, string>
+
 export class KardexError extends Error {}
 
 /** Clean text: one line, no angle brackets, at most n characters. Also stops a cell being read as a formula. */
-export const txt = (x, n = 300) => {
+export const txt = (x: unknown, n = 300): string => {
   const s = String(x ?? "").replace(/[<>]/g, "").replace(/\s+/g, " ").trim().slice(0, n)
   return /^[=+\-@]/.test(s) ? "'" + s : s
 }
-const pick = (x, list) => list.find((o) => o.toLowerCase() === String(x ?? "").trim().toLowerCase()) || ""
+const pick = (x: unknown, list: string[]): string => list.find((o) => o.toLowerCase() === String(x ?? "").trim().toLowerCase()) || ""
 
 const ID_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-const rand = (n) => {
+const rand = (n: number): string => {
   const b = new Uint8Array(n)
   globalThis.crypto.getRandomValues(b)
   return [...b].map((x) => ID_LETTERS[x % ID_LETTERS.length]).join("")
 }
 export const newPatientId = () => "KX-" + rand(6)
 /** A note ID that sorts by time and is short enough to say aloud: N-2612061430-7K3. */
-export const newNoteId = (now) => `N-${now.replace(/\D/g, "").slice(2, 12)}-${rand(3)}`
+export const newNoteId = (now: string): string => `N-${now.replace(/\D/g, "").slice(2, 12)}-${rand(3)}`
 
 /** Local time as "YYYY-MM-DD HH:MM". */
-export function localNow(d = new Date()) {
-  const p = (n) => String(n).padStart(2, "0")
+export function localNow(d = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, "0")
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
 /** Which shift a time falls in: Morning 07:00–13:59, Afternoon 14:00–20:59, Night 21:00–06:59 (dated by the evening it started). */
-export function shiftAt(now) {
+export function shiftAt(now: string): { date: string; shift: string } {
   const [d, t = "00:00"] = now.replace("T", " ").split(" ")
   const h = Number(t.slice(0, 2))
   if (h >= 7 && h < 14) return { date: d, shift: "Morning" }
@@ -59,12 +61,12 @@ export function shiftAt(now) {
 }
 
 /** One Patients row from the form. A new patient gets a Patient ID; an update keeps hers. */
-export function patientRow(b, who, now, known = []) {
+export function patientRow(b: Record<string, unknown>, who: string, now: string, known: Row[] = []): Row {
   const id = txt(b.patient_id, 40).toUpperCase()
   const before = id ? known.find((p) => String(p["Patient ID"]).toUpperCase() === id) : undefined
-  const get = (k, col) => (k in b ? b[k] : before?.[col])
+  const get = (k: string, col: string): unknown => (k in b ? b[k] : before?.[col])
   const flags = get("flags", "Safety flags")
-  const row = {
+  const row: Row = {
     Updated: now,
     "Patient ID": id || newPatientId(),
     "Patient name": txt(get("name", "Patient name"), 80),
@@ -75,7 +77,7 @@ export function patientRow(b, who, now, known = []) {
     "IP No.": txt(get("ip", "IP No."), 30),
     Diagnosis: txt(get("diagnosis", "Diagnosis"), 200),
     Allergies: txt(get("allergies", "Allergies"), 200),
-    "Safety flags": (Array.isArray(flags) ? flags : String(flags || "").split(","))
+    "Safety flags": (Array.isArray(flags) ? (flags as unknown[]) : String(flags || "").split(","))
       .map((f) => pick(f, SAFETY_FLAGS)).filter(Boolean).join(", "),
     Status: pick(get("status", "Status"), STATUSES) || "Admitted",
     "Updated by": txt(who, 80) || "Nurse",
@@ -88,8 +90,8 @@ export function patientRow(b, who, now, known = []) {
 }
 
 /** The newest row for each Patient ID: that is the patient's card now. Sorted by ward, then bed. */
-export function latestPatients(rows) {
-  const by = new Map()
+export function latestPatients(rows: Row[]): Row[] {
+  const by = new Map<string, Row>()
   for (const r of rows) {
     const id = String(r["Patient ID"] || "").toUpperCase()
     if (id) by.set(id, r)
@@ -99,7 +101,7 @@ export function latestPatients(rows) {
 }
 
 /** One Shift notes row. Name, ward and bed come from the patient's card; time, writer and late-entry flag are added here. */
-export function noteRow(b, nurse, now, patients, notes = []) {
+export function noteRow(b: Record<string, unknown>, nurse: string, now: string, patients: Row[], notes: Row[] = []): Row {
   const id = txt(b.patient_id, 40).toUpperCase()
   const p = patients.find((x) => String(x["Patient ID"]).toUpperCase() === id)
   if (!p) throw new KardexError("Choose a patient first.")
@@ -112,7 +114,7 @@ export function noteRow(b, nurse, now, patients, notes = []) {
     if (!old) throw new KardexError(`There is no note ${corrects} to correct.`)
     if (String(old["Patient ID"]).toUpperCase() !== id) throw new KardexError("A correction must be for the same patient.")
   }
-  const row = {
+  const row: Row = {
     "Note ID": newNoteId(now), Time: now, "Shift date": date, Shift: shift,
     "Patient ID": p["Patient ID"], "Patient name": p["Patient name"], Ward: p.Ward, Bed: p.Bed,
   }
@@ -129,20 +131,20 @@ export function noteRow(b, nurse, now, patients, notes = []) {
 }
 
 /** A patient's notes, newest first, with corrected notes marked. */
-export function notesFor(id, notes) {
+export function notesFor(id: string, notes: Row[]): (Row & { corrected: boolean })[] {
   const mine = notes.filter((n) => String(n["Patient ID"]).toUpperCase() === String(id).toUpperCase())
   const corrected = new Set(mine.map((n) => n["Corrects note"]).filter(Boolean))
-  return mine.map((n) => ({ ...n, corrected: corrected.has(n["Note ID"]) }))
-    .sort((a, b) => String(b.Time).localeCompare(String(a.Time)))
+  return mine.sort((a, b) => String(b.Time).localeCompare(String(a.Time)))
+    .map((n) => ({ ...n, corrected: corrected.has(n["Note ID"]) }) as unknown as Row & { corrected: boolean })
 }
 
 /** Made-up patients for the demo. Never real people. */
-export function examples(now) {
+export function examples(now: string): { patients: Row[]; notes: Row[] } {
   const day = now.slice(0, 10)
   const prev = new Date(`${day}T00:00:00Z`)
   prev.setUTCDate(prev.getUTCDate() - 1)
   const y = prev.toISOString().slice(0, 10)
-  const P = (id, name, age, ward, bed, dx, allergies, flags) => ({ Updated: `${y} 08:10`, "Patient ID": id,
+  const P = (id: string, name: string, age: string, ward: string, bed: string, dx: string, allergies: string, flags: string): Row => ({ Updated: `${y} 08:10`, "Patient ID": id,
     "Patient name": name, Age: age, Sex: "Female", Ward: ward, Bed: bed, "IP No.": "", Diagnosis: dx,
     Allergies: allergies, "Safety flags": flags, Status: "Admitted", "Updated by": "Example data" })
   const patients = [
@@ -150,7 +152,7 @@ export function examples(now) {
     P("KX-EX7DMO", "Example Patient Two", "64", "Female Medical", "9", "Type 2 diabetes, foot ulcer", "Penicillin (rash)", "Fall risk"),
     P("KX-EX9TST", "Example Patient Three", "41", "Female Medical", "12", "Pneumonia", NO_ALLERGIES, "Oxygen"),
   ]
-  const N = (n, t, shift, p, found, did, next) => ({ "Note ID": n, Time: t, "Shift date": y, Shift: shift,
+  const N = (n: string, t: string, shift: string, p: Row, found: string, did: string, next: string): Row => ({ "Note ID": n, Time: t, "Shift date": y, Shift: shift,
     "Patient ID": p["Patient ID"], "Patient name": p["Patient name"], Ward: p.Ward, Bed: p.Bed,
     Found: found, "Did and response": did, "Next nurse": next, "Corrects note": "", "Late entry": "", "Written by": "Example nurse" })
   const notes = [
@@ -165,4 +167,33 @@ export function examples(now) {
       "Try her off oxygen after the ward round if SpO2 stays above 94%."),
   ]
   return { patients, notes }
+}
+
+export type HandoverCard = { patient: Row; last?: Row; doneThisShift: boolean; hoursSince?: number }
+
+/** Hours between two "YYYY-MM-DD HH:MM" times. */
+export function hoursBetween(from: string, to: string): number {
+  const t = (s: string) => Date.parse(s.replace(" ", "T") + ":00Z")
+  return Math.max(0, Math.round((t(to) - t(from)) / 36e5))
+}
+
+/**
+ * The handover list: every admitted patient with her newest note that wasn't corrected.
+ * Patients with no note this shift come first, then the ones whose last note is oldest, so nobody is missed.
+ */
+export function handover(patients: Row[], notes: Row[], now: string): HandoverCard[] {
+  const cur = shiftAt(now)
+  return patients.filter((p) => p.Status === "Admitted").map((p) => {
+    const mine = notesFor(p["Patient ID"], notes).filter((n) => !n.corrected)
+    const last = mine[0]
+    const doneThisShift = mine.some((n) => n["Shift date"] === cur.date && n.Shift === cur.shift)
+    return { patient: p, last, doneThisShift, hoursSince: last ? hoursBetween(last.Time, now) : undefined }
+  }).sort((a, b) => Number(a.doneThisShift) - Number(b.doneThisShift) || (b.hoursSince ?? 1e9) - (a.hoursSince ?? 1e9))
+}
+
+/** The ward's numbers for this shift. */
+export function shiftSummary(patients: Row[], notes: Row[], now: string) {
+  const cards = handover(patients, notes, now)
+  const done = cards.filter((c) => c.doneThisShift).length
+  return { admitted: cards.length, done, left: cards.length - done, wards: [...new Set(cards.map((c) => c.patient.Ward))].sort() }
 }
