@@ -10,7 +10,7 @@ For every patient, every shift, a nurse answers three questions:
 
 KARDEX adds the time, the shift and the nurse's name by itself, so every note is signed and timed. Nurses can speak their answers in English or Kiswahili instead of typing. Notes go into the ward's Google Sheet and are never changed or deleted: a mistake gets a correction note that points to the old one. With no network, notes wait on the phone and are sent when it comes back.
 
-**Try it:** [kardex on Vercel](https://kardex.vercel.app). It opens with three made-up patients saved on your phone only.
+**Try it:** [kardex-beta.vercel.app](https://kardex-beta.vercel.app). It opens with three made-up patients saved on your phone only.
 
 | Ward board | One question at a time | Handover |
 |---|---|---|

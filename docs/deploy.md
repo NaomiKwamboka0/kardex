@@ -6,7 +6,7 @@ KARDEX is a static site on Vercel. GitHub Actions tests and builds every push. V
 
 1. On Vercel, **Add New → Project**, and import `NaomiKwamboka0/kardex` from GitHub.
 2. Keep the settings Vercel reads from `vercel.json` (Vite, `npm run build`, output `dist`). No environment variables are needed.
-3. Press **Deploy**. Every push to `main` deploys again by itself.
+3. Press **Deploy**. It goes live at `kardex-beta.vercel.app`, and every push to `main` deploys again by itself.
 
 ## Before each release
 
