@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
-import { ArrowLeft, Check, Mic, Square, X } from "lucide-react"
+import { ArrowLeft, Check, Mic, Square, Table2, X } from "lucide-react"
 import { toast } from "sonner"
-import { KardexError, QUESTIONS, SHIFTS, localNow, noteRow, shiftAt } from "@/lib/kardex"
+import { KardexError, QUESTIONS, SHIFTS, localNow, noteRow, notesFor, shiftAt, type Row } from "@/lib/kardex"
 import { add } from "@/lib/store"
 import { href, useApp } from "@/lib/app"
 import { useSpeech } from "@/hooks/use-speech"
@@ -31,7 +31,16 @@ export function NoteFlow({ id, corrects }: { id: string; corrects?: string }) {
   const status = useRef<HTMLParagraphElement>(null)
 
   useEffect(() => { if (step < 3) box.current?.focus() }, [step])
-  useEffect(() => () => speech.stop(), [speech])
+  // stop the mic only when leaving the note, not on every redraw
+  const stopSpeech = speech.stop
+  useEffect(() => stopSpeech, [stopSpeech])
+  // while she records into the ward sheet, pull it again now and then, so other nurses' notes show up too
+  const recording = Boolean(speech.active)
+  useEffect(() => {
+    if (!recording || settings.mode !== "sheet") return
+    const t = setInterval(() => { reload().catch(() => {}) }, 20000)
+    return () => clearInterval(t)
+  }, [recording, settings.mode, reload])
 
   if (!p) return <a className="text-primary underline" href={href()}>Back to the ward</a>
 
@@ -113,9 +122,19 @@ export function NoteFlow({ id, corrects }: { id: string; corrects?: string }) {
                     className={cn("min-h-10 rounded-full px-3", settings.lang === v ? "bg-secondary font-semibold text-secondary-foreground" : "text-muted-foreground")}>{l}</button>
                 ))}
               </div>
+              {speech.active === q.k && (
+                <p aria-live="polite" className="flex items-start gap-2 rounded-xl bg-destructive/10 p-3 text-sm">
+                  <span className="mt-1.5 size-2.5 shrink-0 animate-pulse rounded-full bg-destructive" aria-hidden />
+                  <span><span className="font-semibold">Listening.</span> {speech.interim || "Speak now…"}</span>
+                </p>
+              )}
               {speech.error && <p role="status" className="text-center text-sm text-destructive">{speech.error}</p>}
             </div>
           )}
+
+          <SheetLive answers={answers} heard={speech.active ? { k: speech.active, t: speech.interim } : undefined}
+            patient={p} nurse={settings.nurse} shift={`${when.shift}, ${when.shift_date}`} toSheet={settings.mode === "sheet"}
+            pending={data.pending} recent={notesFor(id, data.notes).slice(0, 2)} />
 
           <Button type="button" onClick={next} className="h-12 text-base">{step < 2 ? "Next question" : "Check the note"}</Button>
         </section>
@@ -164,5 +183,62 @@ export function NoteFlow({ id, corrects }: { id: string; corrects?: string }) {
         </section>
       )}
     </div>
+  )
+}
+
+/**
+ * The note as it will land in the ward sheet's "Shift notes" tab, filling in live while she speaks,
+ * with the last notes already in the sheet for this patient underneath.
+ */
+function SheetLive({ answers, heard, patient, nurse, shift, toSheet, pending, recent }: {
+  answers: Record<string, string>; heard?: { k: string; t: string }; patient: Row; nurse: string; shift: string
+  toSheet: boolean; pending: number; recent: Row[]
+}) {
+  const cell = (k: string) => [answers[k], heard?.k === k ? heard.t : ""].filter(Boolean).join(" ")
+  const rows: [string, string, boolean][] = [
+    ["Patient", `${patient["Patient name"]} · Bed ${patient.Bed}`, false],
+    ["Shift", shift, false],
+    ...QUESTIONS.map((q): [string, string, boolean] => [q.col, cell(q.k), heard?.k === q.k]),
+    ["Written by", nurse || "Your name (Settings)", false],
+  ]
+  return (
+    <section aria-labelledby="sheet-h" className="grid gap-3 rounded-2xl bg-card p-3 ring-1 ring-border">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="sheet-h" className="flex items-center gap-2 text-sm font-bold">
+          <Table2 className="size-4 text-primary" aria-hidden /> {toSheet ? "Going into the ward sheet" : "Going onto this phone (practice)"}
+        </h2>
+        <span className={cn("rounded-full px-2 py-0.5 text-xs font-semibold", heard ? "bg-destructive text-white" : "bg-muted text-muted-foreground")}>
+          {heard ? "● Recording" : "Shift notes tab"}
+        </span>
+      </div>
+      <table className="w-full text-sm">
+        <tbody>
+          {rows.map(([h, v, live]) => (
+            <tr key={h} className="border-t first:border-t-0">
+              <th scope="row" className="w-[38%] py-1.5 pr-2 text-left align-top text-xs font-semibold text-muted-foreground">{h}</th>
+              <td className={cn("py-1.5 align-top break-words", !v && "text-muted-foreground/60", live && "text-primary")}>
+                {v || "—"}{live && <span className="ml-0.5 inline-block h-4 w-0.5 animate-pulse bg-primary align-middle" aria-hidden />}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="text-xs text-muted-foreground">
+        The time and note ID are added when you save.{toSheet && pending > 0 ? ` ${pending} waiting to send.` : ""}
+      </p>
+      {recent.length > 0 && (
+        <details className="text-sm">
+          <summary className="min-h-10 cursor-pointer content-center font-semibold text-primary">Already in the sheet for her ({recent.length})</summary>
+          <ol className="grid gap-2 pt-1">
+            {recent.map((n) => (
+              <li key={n["Note ID"]} className="rounded-lg bg-muted p-2">
+                <p className="text-xs font-semibold">{n.Shift}, {n["Shift date"]} · {n["Written by"]}</p>
+                <p className="line-clamp-2 text-xs">{n["Next nurse"]}</p>
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
+    </section>
   )
 }

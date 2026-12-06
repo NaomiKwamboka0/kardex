@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react"
+import { useCallback, useMemo, useRef, useState } from "react"
 
 type Recognition = {
   lang: string; continuous: boolean; interimResults: boolean
@@ -9,9 +9,24 @@ type Recognition = {
 const Speech = (globalThis as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition })
 const Ctor = typeof window === "undefined" ? undefined : Speech.SpeechRecognition ?? Speech.webkitSpeechRecognition
 
-/** The phone's own speech-to-text. `listen(key, lang, onText)` fills one answer box; call `stop()` or tap again to end. */
+const MESSAGES: Record<string, string> = {
+  "not-allowed": "Allow the microphone to speak your notes. Tap the lock next to the web address, then Microphone.",
+  "service-not-allowed": "Allow the microphone to speak your notes. Tap the lock next to the web address, then Microphone.",
+  "audio-capture": "No microphone found. Check that no other app is using it.",
+  "network": "Speaking needs the internet on this phone. Type for now.",
+  "no-speech": "Didn't hear anything. Tap and speak again.",
+  "language-not-supported": "This phone can't listen in that language. Try English.",
+}
+
+/**
+ * The phone's own speech-to-text.
+ * `listen(key, lang, onText)` fills one answer box with each finished phrase; `interim` holds the words
+ * still being heard, so the nurse sees them as she speaks. Tap again or call `stop()` to end.
+ * The returned object only changes when its state does, so it is safe in effect dependencies.
+ */
 export function useSpeech() {
   const [active, setActive] = useState("")
+  const [interim, setInterim] = useState("")
   const [error, setError] = useState("")
   const rec = useRef<Recognition | null>(null)
 
@@ -23,17 +38,24 @@ export function useSpeech() {
     const r = new Ctor()
     r.lang = lang
     r.continuous = true
-    r.interimResults = false
+    r.interimResults = true
     r.onresult = (e) => {
-      for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) onText(e.results[i][0].transcript)
+      let heard = ""
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const t = e.results[i][0].transcript
+        if (e.results[i].isFinal) onText(t)
+        else heard += t
+      }
+      setInterim(heard.trim())
     }
-    r.onerror = (e) => setError(e.error === "not-allowed" ? "Allow the microphone to speak your notes." : "Didn't catch that. Try again or type.")
-    r.onend = () => { rec.current = null; setActive("") }
+    r.onerror = (e) => { if (e.error !== "aborted") setError(MESSAGES[e.error] ?? "Didn't catch that. Try again or type.") }
+    r.onend = () => { rec.current = null; setActive(""); setInterim("") }
     setError("")
+    setInterim("")
     rec.current = r
     setActive(key)
-    r.start()
+    try { r.start() } catch { rec.current = null; setActive(""); setError("The microphone is busy. Wait a second and tap again.") }
   }, [])
 
-  return { supported: Boolean(Ctor), active, error, listen, stop }
+  return useMemo(() => ({ supported: Boolean(Ctor), active, interim, error, listen, stop }), [active, interim, error, listen, stop])
 }
