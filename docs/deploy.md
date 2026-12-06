@@ -1,12 +1,12 @@
 # Releasing KARDEX
 
-KARDEX is a static site. GitHub Actions tests and builds every push, and publishes `main` to GitHub Pages.
+KARDEX is a static site on Vercel. GitHub Actions tests and builds every push. Vercel publishes `main` to production and gives every other branch its own preview link.
 
 ## One-time setup
 
-1. On GitHub, open the repo's **Settings → Pages**.
-2. Under **Build and deployment → Source**, choose **GitHub Actions**.
-3. Push to `main`. The site appears at `https://naomikwamboka0.github.io/kardex/`.
+1. On Vercel, **Add New → Project**, and import `NaomiKwamboka0/kardex` from GitHub.
+2. Keep the settings Vercel reads from `vercel.json` (Vite, `npm run build`, output `dist`). No environment variables are needed.
+3. Press **Deploy**. Every push to `main` deploys again by itself.
 
 ## Before each release
 
@@ -25,7 +25,7 @@ KARDEX is a static site. GitHub Actions tests and builds every push, and publish
 
 ## Roll back
 
-Revert the last commit on `main` and push. Pages republishes the previous build in about a minute.
+In Vercel, open **Deployments**, pick the last good one and choose **Promote to Production** (instant). Or revert the last commit on `main` and push.
 Notes are never lost in a rollback: they live in the ward's Google Sheet, and anything not yet sent stays in each phone's outbox.
 
 Roll back if:

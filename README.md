@@ -10,7 +10,7 @@ For every patient, every shift, a nurse answers three questions:
 
 KARDEX adds the time, the shift and the nurse's name by itself, so every note is signed and timed. Nurses can speak their answers in English or Kiswahili instead of typing. Notes go into the ward's Google Sheet and are never changed or deleted: a mistake gets a correction note that points to the old one. With no network, notes wait on the phone and are sent when it comes back.
 
-**Try it:** [naomikwamboka0.github.io/kardex](https://naomikwamboka0.github.io/kardex/). It opens with three made-up patients saved on your phone only.
+**Try it:** [kardex on Vercel](https://kardex.vercel.app). It opens with three made-up patients saved on your phone only.
 
 | Ward board | One question at a time | Handover |
 |---|---|---|
@@ -98,7 +98,7 @@ The link and the secret stay on that phone. They are never in this repo.
 | Offline and install | `public/sw.js`, `public/manifest.webmanifest` |
 | Google Sheet side | `apps_script/Code.gs`. It reads rows and adds rows, nothing else |
 | Tests | `tests/` (Node's test runner) and `scripts/check_ui.py` (browser click-through) |
-| Releasing | `.github/workflows/pages.yml` and [docs/deploy.md](docs/deploy.md) |
+| Releasing | Vercel (`vercel.json`), tests in `.github/workflows/test.yml`, checklist in [docs/deploy.md](docs/deploy.md) |
 
 ## Privacy
 
