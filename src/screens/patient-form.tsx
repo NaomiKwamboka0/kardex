@@ -14,7 +14,7 @@ const REQUIRED: [string, string][] = [["name", "Type her full name."], ["age", "
   ["ward", "Type the ward."], ["diagnosis", "Type the diagnosis."], ["allergies", `Type her allergies, or press "None known".`]]
 
 export function PatientForm({ id }: { id?: string }) {
-  const { data, settings, go, reload } = useApp()
+  const { data, me, go, reload } = useApp()
   const p = id ? data.patients.find((x) => x["Patient ID"] === id) : undefined
   const form = useRef<HTMLFormElement>(null)
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -37,7 +37,7 @@ export function PatientForm({ id }: { id?: string }) {
     if (id) b.patient_id = id
     setSaving(true)
     try {
-      const row = patientRow(b, settings.nurse, localNow(), data.patients)
+      const row = patientRow(b, me.name, localNow(), data.patients)
       const { queued } = await add("patients", row)
       await reload()
       toast.success(id ? "Card updated" : `Added. Patient ID ${row["Patient ID"]}`, { description: queued ? "Saved on this phone. It will go to the sheet when you're back online." : undefined })

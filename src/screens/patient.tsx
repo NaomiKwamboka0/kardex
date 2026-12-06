@@ -1,4 +1,4 @@
-import { ArrowLeft, PenLine, Pencil } from "lucide-react"
+import { ArrowLeft, Keyboard, Mic, Pencil } from "lucide-react"
 import { QUESTIONS, notesFor, shiftAt } from "@/lib/kardex"
 import { href, useApp } from "@/lib/app"
 import { cn } from "@/lib/utils"
@@ -42,17 +42,22 @@ export function PatientPage({ id }: { id: string }) {
         <Allergies p={p} />
         <Flags p={p} />
         {!admitted && <p className="rounded-lg bg-muted p-2 text-sm font-medium">{p.Status}</p>}
-        <div className="mt-1 grid grid-cols-[3fr_2fr] gap-2 whitespace-nowrap">
-          {admitted && (
-            <a href={href("note", id)} className={cn("flex min-h-12 items-center justify-center gap-2 rounded-xl px-3 font-semibold",
-              done ? "border-2 border-primary text-primary" : "bg-primary text-primary-foreground")}>
-              <PenLine className="size-5" aria-hidden /> {done ? "Another note" : "Write shift note"}
-            </a>
-          )}
-          <a href={href("p", id, "edit")} className="flex min-h-12 items-center justify-center gap-2 rounded-xl border px-3 text-sm font-medium">
-            <Pencil className="size-4" aria-hidden /> Update card
-          </a>
-        </div>
+        {admitted && (
+          <div className="mt-1 grid gap-2">
+            <p className="text-sm font-semibold">{done ? "She has a note this shift. Add another:" : "Write her shift note:"}</p>
+            <div className="grid grid-cols-2 gap-2">
+              <a href={href("talk", id)} className="flex min-h-14 items-center justify-center gap-2 rounded-xl bg-primary px-3 text-lg font-bold text-primary-foreground">
+                <Mic className="size-5" aria-hidden /> Talk
+              </a>
+              <a href={href("note", id)} className="flex min-h-14 items-center justify-center gap-2 rounded-xl border-2 border-primary px-3 text-lg font-bold text-primary">
+                <Keyboard className="size-5" aria-hidden /> Type
+              </a>
+            </div>
+          </div>
+        )}
+        <a href={href("p", id, "edit")} className="flex min-h-10 w-fit items-center gap-1.5 text-sm font-medium text-muted-foreground underline-offset-2 hover:underline">
+          <Pencil className="size-3.5" aria-hidden /> Update her card
+        </a>
       </section>
 
       <section aria-labelledby="notes-h" className="grid gap-3">

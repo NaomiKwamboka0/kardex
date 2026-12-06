@@ -13,15 +13,17 @@ KARDEX is a static site. GitHub Actions tests and builds every push, and publish
 - [ ] `npm test` passes (rules and offline outbox)
 - [ ] `npm run build` passes (type-check and build)
 - [ ] `npm run preview`, then `python3 scripts/check_ui.py` prints **ALL CHECKS PASSED**
+- [ ] `scripts/check_ui.py` includes a whole spoken note through a fake OpenJarvis; it must pass too
 - [ ] If `apps_script/Code.gs` changed, paste it into each ward's Apps Script and deploy a **new version** of the same web app, so the `/exec` link stays the same
 - [ ] If the columns changed, the old tabs still work: Apps Script matches columns by name, and empty new columns are fine
 - [ ] Bump `CACHE` in `public/sw.js` if `index.html`, the icons or the manifest changed, so phones fetch the new copy
 
 ## After release
 
-- [ ] Open the Pages link on a phone. The ward board loads with the example patients
-- [ ] Write a note on an example patient and see it on the patient card and in Handover
-- [ ] On a ward phone in sheet mode, check that **Saved to sheet** shows in the top bar
+- [ ] Open the Pages link on a phone and sign in with the demo account (strangers@gmail.com, PIN 000000). The ward loads with the example patients
+- [ ] Tap **Talk to KARDEX**, say a bed number and answer the three questions. Say *save* and see the note on the patient card and in Handover
+- [ ] With OpenJarvis running (see the README), **Me → OpenJarvis → Connect** says it can hear, and Talk shows *OpenJarvis* at the bottom
+- [ ] On a ward phone, sign in with a Staff tab email and PIN, and check that **Saved** shows in the top bar
 
 ## Roll back
 
@@ -30,5 +32,6 @@ Notes are never lost in a rollback: they live in the ward's Google Sheet, and an
 
 Roll back if:
 - the ward board doesn't load on Android Chrome,
+- a nurse can't sign in,
 - a note can't be saved, or
 - notes stop reaching the sheet while phones are online.

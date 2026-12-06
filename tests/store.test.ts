@@ -1,4 +1,5 @@
-// The outbox: notes written with no network are kept on the phone and sent, in order, when the sheet answers again.
+// Sign-in and the outbox: notes written with no network are kept on the phone and sent, in order, when the sheet
+// answers again. The fake sheet below behaves like apps_script/Code.gs.
 import { test } from "node:test"
 import assert from "node:assert/strict"
 
@@ -8,34 +9,49 @@ const mem = new Map<string, string>()
 }
 
 const sheet: Record<string, Record<string, string>[]> = { Patients: [], "Shift notes": [] }
+const PASS = "good-pass"
 let online = true
-globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+globalThis.fetch = (async (_input: string | URL, init?: RequestInit) => {
   if (!online) throw new TypeError("Failed to fetch")
-  const u = new URL(String(input))
   const reply = (o: unknown) => new Response(JSON.stringify(o))
-  if (init?.method === "POST") {
-    const b = JSON.parse(String(init.body))
-    if (b.secret !== "s3cret") return reply({ ok: false, error: "Wrong secret. Check Settings." })
-    sheet[b.tab].push(b.row)
-    return reply({ ok: true })
+  if (init?.method !== "POST") return reply({ ok: true, kardex: 2, ward: "Maternity, Machakos L5" })
+  const b = JSON.parse(String(init.body))
+  if (b.action === "signin") {
+    return b.email === "achieng@ward.ke" && b.pin === "2468"
+      ? reply({ ok: true, name: "Nurse Achieng Otieno", email: b.email, pass: PASS, hours: 14 })
+      : reply({ ok: false, error: "That email and PIN don't match. 4 tries left." })
   }
-  if (u.searchParams.get("secret") !== "s3cret") return reply({ ok: false, error: "Wrong secret. Check Settings." })
-  return reply({ ok: true, rows: sheet[u.searchParams.get("tab")!] })
+  if (b.pass !== PASS) return reply({ ok: false, signin: true, error: "Please sign in again." })
+  if (b.action === "read") return reply({ ok: true, rows: sheet[b.tab] })
+  sheet[b.tab].push({ ...b.row, "Written by": "Nurse Achieng Otieno" })
+  return reply({ ok: true })
 }) as typeof fetch
 
 const store = await import("../src/lib/store.ts")
 const URL_ = "https://script.google.com/macros/s/abc/exec"
 
-test("a wrong secret is caught before saving settings", async () => {
-  await assert.rejects(store.testSheet(URL_, "nope"), /Wrong secret/)
-  await store.testSheet(URL_, "s3cret")
+test("a ward link is checked before it is saved", async () => {
+  await assert.rejects(store.testWard("https://example.com/exec"), /ends in \/exec/)
+  assert.equal(await store.testWard(URL_), "Maternity, Machakos L5")
 })
 
-test("online: a row goes straight to the sheet", async () => {
-  store.saveSettings({ mode: "sheet", nurse: "N", url: URL_, secret: "s3cret", lang: "en-KE" })
+test("signing in: the demo account works with no ward; a ward needs its link and the right PIN", async () => {
+  const demo = await store.signIn(store.DEMO_EMAIL, store.DEMO_PIN)
+  assert.equal(demo.mode, "demo")
+  await assert.rejects(store.signIn(store.DEMO_EMAIL, "1234"), /demo PIN/)
+  store.signOut()
+  await assert.rejects(store.signIn("achieng@ward.ke", "2468"), /isn't connected to a ward/)
+  store.saveSettings({ ...store.settings(), url: URL_ })
+  await assert.rejects(store.signIn("achieng@ward.ke", "1111"), /don't match/)
+  const s = await store.signIn("Achieng@Ward.ke ", "2468")
+  assert.equal(s.name, "Nurse Achieng Otieno")
+  assert.equal(store.session()?.mode, "ward")
+})
+
+test("online: a row goes straight to the sheet, signed by the sheet", async () => {
   const r = await store.add("notes", { "Note ID": "N-1" })
   assert.equal(r.queued, false)
-  assert.equal(sheet["Shift notes"].length, 1)
+  assert.equal(sheet["Shift notes"][0]["Written by"], "Nurse Achieng Otieno")
 })
 
 test("offline: rows wait in the outbox, still show in the app, then go in order", async () => {
@@ -53,9 +69,24 @@ test("offline: rows wait in the outbox, still show in the app, then go in order"
   assert.deepEqual(sheet["Shift notes"].map((n) => n["Note ID"]), ["N-1", "N-2", "N-3"])
 })
 
+test("an old pass: KARDEX asks her to sign in again and keeps the waiting notes", async () => {
+  const s = store.session()!
+  localStorage.setItem("kardex.v2.session", JSON.stringify({ ...s, pass: "stale" }))
+  assert.equal((await store.add("notes", { "Note ID": "N-4" })).queued, true)
+  const d = await store.load()
+  assert.equal(d.signedOut, true)
+  assert.equal(d.pending, 1)
+  assert.ok(!sheet["Shift notes"].some((n) => n["Note ID"] === "N-4"))
+})
+
+test("a session ends when its shift pass runs out", () => {
+  const s = store.session()!
+  assert.equal(store.session(s.until + 1), null)
+})
+
 test("demo mode never calls the network", async () => {
   online = false
-  store.saveSettings({ mode: "demo", nurse: "N", url: "", secret: "", lang: "en-KE" })
+  await store.signIn(store.DEMO_EMAIL, store.DEMO_PIN)
   const d = await store.load()
   assert.equal(d.patients.length, 3)
   await store.add("notes", { "Note ID": "N-demo" })

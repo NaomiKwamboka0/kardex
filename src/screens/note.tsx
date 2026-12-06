@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from "react"
-import { ArrowLeft, Check, Mic, Square, X } from "lucide-react"
+import { ArrowLeft, Check, Mic, X } from "lucide-react"
 import { toast } from "sonner"
 import { KardexError, QUESTIONS, SHIFTS, localNow, noteRow, shiftAt } from "@/lib/kardex"
 import { add } from "@/lib/store"
 import { href, useApp } from "@/lib/app"
-import { useSpeech } from "@/hooks/use-speech"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
@@ -15,7 +14,7 @@ import { Allergies, BedNumber } from "@/components/kardex"
  * The three questions are a real sequence, so they are numbered.
  */
 export function NoteFlow({ id, corrects }: { id: string; corrects?: string }) {
-  const { data, settings, setSettings, now, go, reload } = useApp()
+  const { data, me, now, go, reload } = useApp()
   const p = data.patients.find((x) => x["Patient ID"] === id)
   const old = corrects ? data.notes.find((n) => n["Note ID"] === corrects) : undefined
   const cur = shiftAt(now)
@@ -26,34 +25,30 @@ export function NoteFlow({ id, corrects }: { id: string; corrects?: string }) {
   const [earlier, setEarlier] = useState(false)
   const [missing, setMissing] = useState(false)
   const [saving, setSaving] = useState(false)
-  const speech = useSpeech()
   const box = useRef<HTMLTextAreaElement>(null)
   const status = useRef<HTMLParagraphElement>(null)
 
   useEffect(() => { if (step < 3) box.current?.focus() }, [step])
-  useEffect(() => () => speech.stop(), [speech])
 
   if (!p) return <a className="text-primary underline" href={href()}>Back to the ward</a>
 
   const q = QUESTIONS[step]
   const done = (k: string) => answers[k].trim().length > 0
-  const back = () => { speech.stop(); if (step === 0) go(href("p", id)); else setStep(step - 1) }
+  const back = () => { if (step === 0) go(href("p", id)); else setStep(step - 1) }
   const next = () => {
-    speech.stop()
     if (!done(q.k)) { setMissing(true); box.current?.focus(); return }
     setMissing(false)
     setStep(step + 1)
   }
-  const speak = () => speech.listen(q.k, settings.lang, (t) => setAnswers((a) => ({ ...a, [q.k]: (a[q.k] ? a[q.k].trimEnd() + " " : "") + t.trim() })))
 
   async function save() {
     setSaving(true)
     try {
-      const row = noteRow({ ...answers, ...(earlier || old ? when : {}), patient_id: id, corrects }, settings.nurse, localNow(), data.patients, data.notes)
+      const row = noteRow({ ...answers, ...(earlier || old ? when : {}), patient_id: id, corrects }, me.name, localNow(), data.patients, data.notes)
       const { queued } = await add("notes", row)
       await reload()
       toast.success(row["Late entry"] ? "Saved, marked as written late" : "Note saved and signed",
-        { description: queued ? "Saved on this phone. It goes to the sheet when you're back online." : `${row["Note ID"]} · ${settings.nurse}` })
+        { description: queued ? "Saved on this phone. It goes to the sheet when you're back online." : `${row["Note ID"]} · ${me.name}` })
       go(href("p", id))
     } catch (x) {
       toast.error(x instanceof KardexError ? x.message : "Couldn't save the note. Try again.")
@@ -100,21 +95,10 @@ export function NoteFlow({ id, corrects }: { id: string; corrects?: string }) {
           <p id={`hint-${q.k}`} className="-mt-2 text-sm text-muted-foreground">{q.hint}</p>
           {missing && <p id={`miss-${q.k}`} role="alert" className="-mt-2 text-sm font-medium text-destructive">Answer this question to go on.</p>}
 
-          {speech.supported && (
-            <div className="grid gap-2">
-              <button type="button" onClick={speak} aria-pressed={speech.active === q.k}
-                className={cn("flex min-h-16 items-center justify-center gap-3 rounded-2xl text-lg font-bold transition-colors",
-                  speech.active === q.k ? "bg-destructive text-white" : "bg-primary/10 text-primary")}>
-                {speech.active === q.k ? <><Square className="size-5 fill-current" aria-hidden /> Stop</> : <><Mic className="size-6" aria-hidden /> Speak your answer</>}
-              </button>
-              <div className="flex items-center justify-center gap-2 text-sm" role="group" aria-label="Speaking language">
-                {([["en-KE", "English"], ["sw-KE", "Kiswahili"]] as const).map(([v, l]) => (
-                  <button key={v} type="button" aria-pressed={settings.lang === v} onClick={() => setSettings({ ...settings, lang: v })}
-                    className={cn("min-h-10 rounded-full px-3", settings.lang === v ? "bg-secondary font-semibold text-secondary-foreground" : "text-muted-foreground")}>{l}</button>
-                ))}
-              </div>
-              {speech.error && <p role="status" className="text-center text-sm text-destructive">{speech.error}</p>}
-            </div>
+          {!old && step === 0 && (
+            <a href={href("talk", id)} className="flex min-h-11 items-center justify-center gap-2 text-sm font-semibold text-primary">
+              <Mic className="size-4" aria-hidden /> Rather talk it through? Talk instead
+            </a>
           )}
 
           <Button type="button" onClick={next} className="h-12 text-base">{step < 2 ? "Next question" : "Check the note"}</Button>
@@ -157,7 +141,7 @@ export function NoteFlow({ id, corrects }: { id: string; corrects?: string }) {
           )}
 
           <p ref={status} className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Check className="size-4 text-primary" aria-hidden /> Signed as {settings.nurse}. The time is added when you save.
+            <Check className="size-4 text-primary" aria-hidden /> Signed as {me.name}. The time is added when you save.
           </p>
           <Button type="button" onClick={save} disabled={saving} className="h-14 text-lg">{saving ? "Saving…" : "Save note"}</Button>
           <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><X className="size-3.5" aria-hidden /> Saved notes can't be edited. If something is wrong later, correct it.</p>
